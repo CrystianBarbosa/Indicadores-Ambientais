@@ -194,6 +194,10 @@ small { font-size: 12px; }
 .ap-ok { background: color-mix(in srgb, var(--cr-ok) 18%, transparent); color: var(--cr-ok); border: 1px solid color-mix(in srgb, var(--cr-ok) 40%, transparent); }
 .ap-via { background: color-mix(in srgb, var(--st-noprazo) 22%, transparent); color: #6fe0d1; border: 1px solid color-mix(in srgb, var(--st-noprazo) 50%, transparent); }
 .ap-falta { background: var(--cr-vencida); color: #fff; box-shadow: 0 0 14px color-mix(in srgb, var(--cr-vencida) 55%, transparent); }
+.ap-semdoc { background: color-mix(in srgb, var(--cr-avencer) 20%, transparent); border: 1px solid color-mix(in srgb, var(--cr-avencer) 55%, transparent); box-shadow: 0 0 10px color-mix(in srgb, var(--cr-avencer) 30%, transparent); }
+.ap-semdoc svg { width: 16px; height: 16px; display: block; }
+.ap-dt { display: block; margin-top: 3px; font-size: 9.5px; line-height: 1; letter-spacing: .02em; color: var(--muted); font-variant-numeric: tabular-nums; opacity: .85; }
+.ap-dt.t-venc { color: var(--cr-vencida); opacity: 1; font-weight: 600; }
 .ap-disp { color: var(--muted); border: 1px dashed var(--line-strong); }
 .ap-dispdoc { color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
 .ap-semdef { color: var(--cr-avencer); border: 1px dashed color-mix(in srgb, var(--cr-avencer) 55%, transparent); }

@@ -153,12 +153,17 @@
 
   /* aplicabilidade x planilha principal (presença independe dos filtros de ano/condicionante) */
   const PRESENTE = new Set(ROWS.map(r => r.cod + '|' + r.licCod));
+  /* status de cada licença (col. "Status da licença") por unidade|documento: vencido = todas as licenças do documento "Vencida" */
+  const ST_DOC = {};
+  ROWS.forEach(r => { const k = r.cod + '|' + r.licCod; (ST_DOC[k] = ST_DOC[k] || new Map()).set(r.licKey, r.stLic); });
+  const docVencido = k => !!ST_DOC[k] && [...ST_DOC[k].values()].every(s => s === 'Vencida');
+  const TRIANGULO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2 21.6 20H2.4Z" fill="#f5c400" stroke="#2a2a2a" stroke-width="2" stroke-linejoin="round"/><path d="M12 9.4v5" stroke="#2a2a2a" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17.2" r="1.3" fill="#2a2a2a"/></svg>';
   const APLIC = RAW.aplic.map(a => {
     const tem = PRESENTE.has(a.cod + '|' + a.lic);
     const sit = a.situacao;
     let res;
     if (/obrigat/i.test(sit)) {
-      if (tem) res = 'atendido';
+      if (tem) res = docVencido(a.cod + '|' + a.lic) ? 'vencido' : 'atendido';
       else if (/LA0010/.test(a.obs) && PRESENTE.has(a.cod + '|LA0010')) res = 'via10';
       else res = 'faltando';
     } else if (/dispensad/i.test(sit)) res = tem ? 'dispdoc' : 'dispensado';
@@ -168,7 +173,8 @@
   const APLIC_RES = {
     atendido:   { label: 'Obrigatório · documento na planilha', glyph: '✓', cls: 'ok' },
     via10:      { label: 'Obrigatório · tratado via LA0010 (conforme observação)', glyph: '↳', cls: 'via' },
-    faltando:   { label: 'Obrigatório · documento faltando', glyph: '!', cls: 'falta' },
+    vencido:    { label: 'Obrigatório · documento vencido', glyph: '!', cls: 'falta' },
+    faltando:   { label: 'Obrigatório · sem documento', glyph: TRIANGULO, cls: 'semdoc' },
     dispensado: { label: 'Dispensado', glyph: '–', cls: 'disp' },
     dispdoc:    { label: 'Dispensado · mas há documento na planilha', glyph: '✓', cls: 'dispdoc' },
     semdef:     { label: 'Situação não definida na aplicabilidade', glyph: '?', cls: 'semdef' },
@@ -575,23 +581,28 @@
   COMP.aplicResumo = el => {
     const as = aplicF();
     const n = k => as.filter(a => a.res === k).length;
-    const unsPend = new Set(as.filter(a => a.res === 'faltando').map(a => a.cod));
+    const unsPend = new Set(as.filter(a => a.res === 'faltando' || a.res === 'vencido').map(a => a.cod));
     const unsTot = new Set(as.map(a => a.cod));
     const obrig = as.filter(a => /obrigat/i.test(a.situacao)).length;
     el.innerHTML = `<div class="ap-k">
       <div><b>${fmt(unsTot.size)}</b><small>unidades na aplicabilidade</small></div>
       <div><b>${fmt(obrig)}</b><small>itens obrigatórios</small></div>
-      <div class="cr-ok"><b>${fmt(n('atendido') + n('via10'))}</b><small>obrigatórios com documento</small></div>
-      <div class="cr-vencida lk" data-rolar="aplicPendencias"><b>${fmt(n('faltando'))}</b><small>documentos faltando · ver lista ↓</small></div>
+      <div class="cr-ok"><b>${fmt(n('atendido') + n('via10'))}</b><small>obrigatórios com documento em dia</small></div>
+      <div class="cr-vencida lk" data-rolar="aplicPendencias"><b>${fmt(n('vencido'))}</b><small>documentos vencidos · ver lista ↓</small></div>
+      <div class="cr-avencer lk" data-rolar="aplicPendencias"><b>${fmt(n('faltando'))}</b><small>sem documento · ver lista ↓</small></div>
       <div class="cr-vencida lk" data-rolar="aplicPendencias"><b>${fmt(unsPend.size)}</b><small>unidades com pendência · ver lista ↓</small></div>
       <div><b>${fmt(n('semdef') + n('semdefdoc'))}</b><small>itens sem situação definida</small></div>
     </div>`;
   };
   let docsLic = null;
+  const docsLicDe = k => {
+    if (!docsLic) { docsLic = {}; licencas(ROWS).forEach(l => { (docsLic[l.cod + '|' + l.licCod] = docsLic[l.cod + '|' + l.licCod] || []).push(l); }); }
+    return docsLic[k] || [];
+  };
   COMP.aplicMatriz = el => {
     const as = aplicF();
     if (!as.length) { el.innerHTML = vazio(); return; }
-    if (!docsLic) { docsLic = {}; licencas(ROWS).forEach(l => { (docsLic[l.cod + '|' + l.licCod] = docsLic[l.cod + '|' + l.licCod] || []).push(l); }); }
+    docsLicDe('');
     const lics = LIC_ORDEM.filter(c => as.some(a => a.lic === c));
     const uns = new Map(); as.forEach(a => { if (!uns.has(a.cod)) uns.set(a.cod, { cod: a.cod, nome: a.unidade, main: a.unMain, geo: a.geo, semDocs: a.semDocs, it: {} }); uns.get(a.cod).it[a.lic] = a; });
     const lista = [...uns.values()].sort((a, b) => a.geo.localeCompare(b.geo) || a.nome.localeCompare(b.nome));
@@ -601,24 +612,33 @@
       ${lista.map(u => {
         const sep = u.geo !== geoAtual ? (geoAtual = u.geo, `<tr class="ap-geo"><td colspan="${lics.length + 2}"><span class="lk" ${setA('geo', u.geo)}>${esc(u.geo)}</span></td></tr>`) : '';
         const falt = Object.values(u.it).filter(a => a.res === 'faltando').length;
+        const venc = Object.values(u.it).filter(a => a.res === 'vencido').length;
+        const pend = [venc ? venc + (venc > 1 ? ' vencidos' : ' vencido') : '', falt ? falt + ' sem doc.' : ''].filter(Boolean).join(' · ');
         return sep + `<tr><th><b ${u.main ? 'class="lk" ' + goA('licencas', { un: u.main }) + ' title="Ver licenças da unidade"' : ''}>${esc(nomeCurtoUn(u.nome))}</b><small>${esc(u.cod)}${u.semDocs ? ' · <em class="t-venc">sem nenhum documento na planilha principal</em>' : ''}</small></th>
           ${lics.map(c => { const a = u.it[c]; if (!a) return '<td><i class="ap-c ap-na">·</i></td>'; const v = APLIC_RES[a.res];
             const link = a.tem && u.main ? goA('condicionantes', { un: u.main, lic: LIC_POR_COD[c] }) : '';
             /* licenças da planilha principal para este documento: vencimento e status */
-            const docs = (docsLic[u.cod + '|' + c] || []).map(l => `<div class="tt-l"><i class="dot cr-${l.crit}"></i>nº ${esc(l.num)} · vence <b style="margin-left:4px;padding:0">${fmtD(l.vlic)}</b><span style="margin-left:auto;padding-left:12px">${esc(l.st)}</span></div>`).join('');
-            return `<td><i class="ap-c ap-${v.cls}${link ? ' lk' : ''}" ${link} data-tt="${esc(`<b>${u.cod} · ${c} ${LIC_CURTO[c]}</b><br>Situação: ${a.situacao || '(em branco)'}<br>${v.label}${docs ? '<div style="margin-top:6px"><b>Vencimento da licença</b></div>' + docs : ''}${a.obs ? '<br><em>Obs.: ' + esc(a.obs) + '</em>' : ''}${link ? '<div class="tt-dica">Clique para ver as condicionantes deste documento</div>' : ''}`)}">${v.glyph}</i></td>`; }).join('')}
-          <td>${falt ? `<span class="pill cr-vencida lk" data-rolar="aplicPendencias"><i></i>${falt} faltando</span>` : '<span class="pill cr-ok"><i></i>Completo</span>'}</td></tr>`;
+            const lsDoc = docsLic[u.cod + '|' + c] || [];
+            /* vencimento discreto sob o ícone: a data mais distante entre as licenças do documento */
+            const ult = lsDoc.map(l => l.vlic).filter(ehISO).sort().pop();
+            const dt = a.tem && ult ? `<small class="ap-dt${a.res === 'vencido' ? ' t-venc' : ''}">${ult.slice(8, 10)}/${ult.slice(5, 7)}/${ult.slice(2, 4)}</small>` : '';
+            const docs = lsDoc.map(l => `<div class="tt-l"><i class="dot cr-${l.crit}"></i>nº ${esc(l.num)} · vence <b style="margin-left:4px;padding:0">${fmtD(l.vlic)}</b><span style="margin-left:auto;padding-left:12px">${esc(l.st)}</span></div>`).join('');
+            return `<td><i class="ap-c ap-${v.cls}${link ? ' lk' : ''}" ${link} data-tt="${esc(`<b>${u.cod} · ${c} ${LIC_CURTO[c]}</b><br>Situação: ${a.situacao || '(em branco)'}<br>${v.label}${docs ? '<div style="margin-top:6px"><b>Vencimento da licença</b></div>' + docs : ''}${a.obs ? '<br><em>Obs.: ' + esc(a.obs) + '</em>' : ''}${link ? '<div class="tt-dica">Clique para ver as condicionantes deste documento</div>' : ''}`)}">${v.glyph}</i>${dt}</td>`; }).join('')}
+          <td>${pend ? `<span class="pill ${venc ? 'cr-vencida' : 'cr-avencer'} lk" data-rolar="aplicPendencias"><i></i>${pend}</span>` : '<span class="pill cr-ok"><i></i>Completo</span>'}</td></tr>`;
       }).join('')}</tbody></table></div>`;
   };
   COMP.aplicPendencias = el => {
-    const as = aplicF().filter(a => a.res === 'faltando');
+    const as = aplicF().filter(a => a.res === 'faltando' || a.res === 'vencido');
     const fora = FORA_APLIC.filter(n => (!F.un || n === F.un));
     const uns = agrupar(as, a => a.cod);
+    const vencDoc = a => (docsLicDe(a.cod + '|' + a.lic).map(l => l.vlic).filter(ehISO).sort().pop());
     el.innerHTML = (uns.length ? `<div class="pend">${uns.sort((a, b) => b.rows.length - a.rows.length || a.k.localeCompare(b.k)).map(u => {
       const m = u.rows[0].unMain;
-      return `<div class="pend-u"><div class="pend-h"><b ${m ? 'class="lk" ' + goA('licencas', { un: m }) + ' title="Ver licenças da unidade"' : ''}>${esc(u.rows[0].unidade)}</b><span>${esc(u.rows[0].geo)} · ${u.rows.length} faltando${m ? ` · <span class="lk" ${goA('condicionantes', { un: m })}>ver condicionantes</span>` : ''}</span></div>
-        ${u.rows.map(a => `<div class="pend-i"><span class="tag">${a.lic}</span><div><b>${esc(LIC_CURTO[a.lic] || a.licNome)}</b><small>${esc(a.obs || 'Sem observação na aba Aplicabilidade')}</small></div></div>`).join('')}
-      </div>`; }).join('')}</div>` : vazio('Nenhum documento obrigatório faltando para os filtros.')) +
+      const nv = u.rows.filter(a => a.res === 'vencido').length, nf = u.rows.length - nv;
+      const resumo = [nv ? nv + (nv > 1 ? ' vencidos' : ' vencido') : '', nf ? nf + ' sem documento' : ''].filter(Boolean).join(' · ');
+      return `<div class="pend-u"><div class="pend-h"><b ${m ? 'class="lk" ' + goA('licencas', { un: m }) + ' title="Ver licenças da unidade"' : ''}>${esc(u.rows[0].unidade)}</b><span>${esc(u.rows[0].geo)} · ${resumo}${m ? ` · <span class="lk" ${goA('condicionantes', { un: m })}>ver condicionantes</span>` : ''}</span></div>
+        ${u.rows.map(a => `<div class="pend-i"><span class="tag">${a.lic}</span><div><b>${esc(LIC_CURTO[a.lic] || a.licNome)}${a.res === 'vencido' ? ` <em class="t-venc">· vencido em ${fmtD(vencDoc(a))}</em>` : ' <em class="t-av">· sem documento</em>'}</b><small>${esc(a.obs || 'Sem observação na aba Aplicabilidade')}</small></div></div>`).join('')}
+      </div>`; }).join('')}</div>` : vazio('Nenhum documento obrigatório vencido ou faltando para os filtros.')) +
       (fora.length ? `<p class="nota">Unidade(s) na planilha principal sem cadastro na aba Aplicabilidade: ${fora.map(esc).join(', ')}.</p>` : '');
   };
 
